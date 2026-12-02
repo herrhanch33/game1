@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Steve's Robot Rush</title>
+<meta name="description" content="Pick the right gates, grow an army of little robots and beat the Glitch Boss. A free browser game starring Steve from Steve Tests AI.">
+<meta name="theme-color" content="#141029">
+<meta property="og:title" content="Steve's Robot Rush">
+<meta property="og:description" content="Pick the right gates, grow a robot army, beat the Glitch Boss. Free, in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='10' width='52' height='44' rx='16' fill='%2370dbcd'/%3E%3Crect x='12' y='20' width='40' height='24' rx='10' fill='%23f7963e'/%3E%3Ccircle cx='24' cy='32' r='6' fill='%23fff'/%3E%3Ccircle cx='40' cy='32' r='6' fill='%23fff'/%3E%3Ccircle cx='25' cy='33' r='3' fill='%23163c44'/%3E%3Ccircle cx='41' cy='33' r='3' fill='%23163c44'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" aria-label="Steve's Robot Rush game"></canvas>
+
+  <button id="mute" class="icon-btn" aria-label="Sound on or off">&#128266;</button>
+
+  <div id="menu" class="panel">
+    <h1>STEVE'S<br><span>ROBOT RUSH</span></h1>
+    <p class="tag">Pick the right gates. Grow your robot army. Beat the Glitch Boss.</p>
+    <div class="stats">
+      <div>LEVEL <b id="mLevel">1</b></div>
+      <div><i class="coin"></i><b id="mCoins">0</b></div>
+    </div>
+    <div class="shop" id="shop"></div>
+    <button id="play" class="big">PLAY</button>
+    <p class="how">Drag left and right to steer.<br>Blue gates help. Red gates hurt. Choose fast!</p>
+    <a class="yt" href="https://www.youtube.com/channel/UCSd6D3zqcp5rG4_LJbhHEKw" target="_blank" rel="noopener">Steve is from <b>Steve Tests AI</b> on YouTube &#9654;</a>
+  </div>
+
+  <div id="result" class="panel hidden">
+    <h2 id="rTitle">LEVEL CLEAR!</h2>
+    <p id="rSub" class="tag"></p>
+    <div class="earned"><i class="coin"></i>+<b id="rCoins">0</b></div>
+    <button id="rNext" class="big">NEXT LEVEL</button>
+    <button id="rShop" class="small">UPGRADES</button>
+  </div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
