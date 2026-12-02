@@ -4,40 +4,66 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Steve's Robot Rush</title>
-<meta name="description" content="Pick the right gates, grow an army of little robots and beat the Glitch Boss. A free browser game starring Steve from Steve Tests AI.">
-<meta name="theme-color" content="#141029">
+<meta name="description" content="Steer Steve's robot squad, blast Glitch bots, shoot gates to power them up and take down the giant Glitch Boss. A free 3D browser game starring Steve from Steve Tests AI.">
+<meta name="theme-color" content="#4fa8ff">
 <meta property="og:title" content="Steve's Robot Rush">
-<meta property="og:description" content="Pick the right gates, grow a robot army, beat the Glitch Boss. Free, in your browser.">
+<meta property="og:description" content="Blast Glitch bots, grow a robot army, beat the giant Glitch Boss. Free, in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='10' width='52' height='44' rx='16' fill='%2370dbcd'/%3E%3Crect x='12' y='20' width='40' height='24' rx='10' fill='%23f7963e'/%3E%3Ccircle cx='24' cy='32' r='6' fill='%23fff'/%3E%3Ccircle cx='40' cy='32' r='6' fill='%23fff'/%3E%3Ccircle cx='25' cy='33' r='3' fill='%23163c44'/%3E%3Ccircle cx='41' cy='33' r='3' fill='%23163c44'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+</script>
 </head>
 <body>
 <div id="wrap">
   <canvas id="game" aria-label="Steve's Robot Rush game"></canvas>
 
+  <div id="fx"></div>
+  <div id="bubble" class="bubble hidden"><i class="bot"></i><b id="bCount">1</b></div>
+
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="pill" id="hLevel">LEVEL 1</div>
+      <div class="prog"><i id="hProg"></i></div>
+      <div class="pill"><i class="coin"></i><b id="hCoins">0</b></div>
+    </div>
+    <div id="buffs" class="buffs"></div>
+    <div id="bossbar" class="bossbar hidden"><span>GLITCH BOSS</span><div class="bar"><i id="bossHp"></i></div></div>
+  </div>
+  <div id="banner" class="banner"></div>
+  <div id="hint" class="hint hidden"></div>
+
   <button id="mute" class="icon-btn" aria-label="Sound on or off">&#128266;</button>
 
   <div id="menu" class="panel">
-    <h1>STEVE'S<br><span>ROBOT RUSH</span></h1>
-    <p class="tag">Pick the right gates. Grow your robot army. Beat the Glitch Boss.</p>
-    <div class="stats">
-      <div>LEVEL <b id="mLevel">1</b></div>
-      <div><i class="coin"></i><b id="mCoins">0</b></div>
+    <div class="box">
+      <h1>STEVE'S<br><span>ROBOT RUSH</span></h1>
+      <p class="tag">Blast Glitch bots. Shoot the gates to power them up. Grow your army and beat the giant boss!</p>
+      <div class="stats">
+        <div>LEVEL <b id="mLevel">1</b></div>
+        <div><i class="coin"></i><b id="mCoins">0</b></div>
+      </div>
+      <div class="shop" id="shop"></div>
+      <button id="play" class="big">PLAY</button>
+      <p class="how">Drag or use arrow keys to steer. Your robots shoot by themselves, so aim at what you want to hit.</p>
+      <a class="yt" href="https://www.youtube.com/channel/UCSd6D3zqcp5rG4_LJbhHEKw" target="_blank" rel="noopener">Steve is from <b>Steve Tests AI</b> on YouTube &#9654;</a>
     </div>
-    <div class="shop" id="shop"></div>
-    <button id="play" class="big">PLAY</button>
-    <p class="how">Drag left and right to steer.<br>Blue gates help. Red gates hurt. Choose fast!</p>
-    <a class="yt" href="https://www.youtube.com/channel/UCSd6D3zqcp5rG4_LJbhHEKw" target="_blank" rel="noopener">Steve is from <b>Steve Tests AI</b> on YouTube &#9654;</a>
   </div>
 
   <div id="result" class="panel hidden">
-    <h2 id="rTitle">LEVEL CLEAR!</h2>
-    <p id="rSub" class="tag"></p>
-    <div class="earned"><i class="coin"></i>+<b id="rCoins">0</b></div>
-    <button id="rNext" class="big">NEXT LEVEL</button>
-    <button id="rShop" class="small">UPGRADES</button>
+    <div class="box">
+      <h2 id="rTitle">LEVEL CLEAR!</h2>
+      <p id="rSub" class="tag"></p>
+      <div class="earned"><i class="coin"></i>+<b id="rCoins">0</b></div>
+      <button id="rNext" class="big">NEXT LEVEL</button>
+      <button id="rShop" class="small">UPGRADES</button>
+    </div>
+  </div>
+
+  <div id="nogl" class="panel hidden">
+    <div class="box"><h2>Oops</h2><p class="tag">This game needs WebGL. Try a newer browser, or turn on hardware acceleration.</p></div>
   </div>
 </div>
-<script src="game.js"></script>
+<script type="module" src="game.js"></script>
 </body>
 </html>
