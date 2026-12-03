@@ -5,10 +5,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 
 const TAU = Math.PI * 2;
-const ROAD_W = 9, HALF = ROAD_W / 2;
-const SPEED = 8, BULLET_SPEED = 44, BULLET_RANGE = 27;
-const MAX_VIS = 70, MAX_COUNT = 9999, MAX_BAD = 170;
-const ENEMY_SPEED = 3.4;
+const ROAD_W = 10.5, HALF = ROAD_W / 2;
+const SPEED = 9.5, BULLET_SPEED = 44, BULLET_RANGE = 27;
+const MAX_VIS = 40, MAX_COUNT = 9999, MAX_BAD = 170;
+const ENEMY_SPEED = 4, RAGE_TIME = 4.5;
 const AUTO = new URLSearchParams(location.search).has('auto');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, u) => a + (b - a) * u;
@@ -110,6 +110,10 @@ const Snd = (() => {
     win() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.18, 'square', 0.1, null, i * 0.09)); },
     lose() { [[233, 0.35], [220, 0.35], [208, 0.35], [196, 0.9]].reduce((t, [f, d]) => { tone(f, d, 'sawtooth', 0.12, f * (d > 0.5 ? 0.94 : 1), t); return t + d + 0.03; }, 0); },
     coin() { tone(988, 0.07, 'square', 0.07, null, 0); tone(1319, 0.18, 'square', 0.07, null, 0.07); },
+    saw() { if (gate('saw', 0.09)) noise(0.12, 0.22, 2600, 'highpass'); },
+    ctick() { if (gate('ctick', 0.05)) { tone(1319, 0.05, 'square', 0.05); tone(1760, 0.1, 'square', 0.05, null, 0.05); } },
+    rage() { [330, 440, 554, 659, 880].forEach((f, i) => tone(f, 0.16, 'sawtooth', 0.08, f * 1.5, i * 0.05)); },
+    zap() { noise(0.5, 0.6, 1200); tone(900, 0.4, 'sawtooth', 0.2, 90); },
     click() { tone(660, 0.05, 'square', 0.06); },
   };
 })();
@@ -280,35 +284,40 @@ const arena = new THREE.Group();
 scene.add(arena);
 
 // ------------------------------------------------------------------ robots (instanced, multi-part)
+// Robots are built to look like Steve's mascot: a big round head, an orange face plate with two big eyes,
+// little ears, an antenna with a ball, a small body with a white belly, stubby arms and legs.
 const G = {
-  head: new RoundedBoxGeometry(0.92, 0.7, 0.74, 3, 0.2),
-  body: new RoundedBoxGeometry(0.64, 0.52, 0.48, 2, 0.15),
-  visor: new RoundedBoxGeometry(0.74, 0.36, 0.12, 2, 0.06),
-  eye: new THREE.SphereGeometry(0.09, 10, 8),
-  pupil: new THREE.SphereGeometry(0.05, 8, 6),
-  leg: new RoundedBoxGeometry(0.21, 0.44, 0.23, 1, 0.07),
-  arm: new RoundedBoxGeometry(0.15, 0.15, 0.46, 1, 0.05),
-  gun: new THREE.BoxGeometry(0.15, 0.17, 0.62),
+  head: new RoundedBoxGeometry(1.5, 1.16, 1.16, 7, 0.46),
+  body: new RoundedBoxGeometry(0.78, 0.66, 0.6, 5, 0.28),
+  sph: new THREE.SphereGeometry(1, 18, 12),          // scaled per part: belly, eyes, pupils, ears, antenna ball
+  visor: new RoundedBoxGeometry(1.26, 0.8, 0.3, 5, 0.14),
+  goggle: new RoundedBoxGeometry(1.02, 0.5, 0.1, 4, 0.05),
+  plate: new RoundedBoxGeometry(0.62, 0.34, 0.12, 3, 0.05),
+  leg: new RoundedBoxGeometry(0.27, 0.36, 0.31, 3, 0.11),
+  arm: new RoundedBoxGeometry(0.2, 0.42, 0.22, 3, 0.09),
+  gun: new RoundedBoxGeometry(0.18, 0.18, 0.5, 2, 0.06),
   tip: new THREE.BoxGeometry(0.12, 0.12, 0.1),
-  stick: new THREE.CylinderGeometry(0.026, 0.026, 0.26, 6),
-  ball: new THREE.SphereGeometry(0.08, 10, 8),
-  brow: new THREE.BoxGeometry(0.24, 0.06, 0.06),
-  horn: new THREE.ConeGeometry(0.11, 0.38, 8),
+  stick: new THREE.CylinderGeometry(0.035, 0.035, 0.36, 6),
+  pack: new RoundedBoxGeometry(0.48, 0.42, 0.2, 3, 0.08),
+  brow: new THREE.BoxGeometry(0.36, 0.09, 0.08),
+  horn: new THREE.ConeGeometry(0.17, 0.52, 8),
 };
-const PAL_STEVE = { head: 0x70dbcd, body: 0x52c4b6, leg: 0x3a9e98, visor: 0xf7963e, eye: 0xffffff, pupil: 0x163c44, ball: 0xffb347, arm: 0x52c4b6 };
-const PAL_BAD = { head: 0xff4d61, body: 0xd93a52, leg: 0x9e2a40, visor: 0x2a1740, eye: 0xffe14d, pupil: 0x3a0010, ball: 0xffe14d, arm: 0xd93a52 };
-const PAL_BOSS = { head: 0x9b4dff, body: 0x7a35d6, leg: 0x4f2391, visor: 0x14081f, eye: 0xff2d55, pupil: 0x2a0010, ball: 0xff2d55, arm: 0x7a35d6 };
+const PAL_STEVE = { head: 0x56d0c2, body: 0x4bc5b8, leg: 0x3f9a94, ear: 0x4aa8a0, visor: 0xf7963e, ring: 0x48a59d, eye: 0xffffff, pupil: 0x163c44, ball: 0x70dbcd, belly: 0xffffff };
+const PAL_BAD = { head: 0xff4d61, body: 0xe2405a, leg: 0x9e2a40, ear: 0xb8324a, visor: 0x2a1740, ring: 0x1a0d2b, eye: 0xffe14d, pupil: 0x3a0010, ball: 0xffe14d, belly: 0xffb9c2 };
+const PAL_BOSS = { head: 0x9b4dff, body: 0x8540e6, leg: 0x4f2391, ear: 0x5f2bb0, visor: 0x14081f, ring: 0x0a0412, eye: 0xff2d55, pupil: 0x2a0010, ball: 0xff2d55, belly: 0xd9c2ff };
 
-const _m = new THREE.Matrix4(), _b = new THREE.Matrix4(), _l = new THREE.Matrix4(), _r = new THREE.Matrix4();
-const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0), DIAG = new THREE.Vector3(1, 1, 0).normalize();
+const _m = new THREE.Matrix4(), _b = new THREE.Matrix4(), _l = new THREE.Matrix4(), _r = new THREE.Matrix4(), _h = new THREE.Matrix4();
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1), DIAG = new THREE.Vector3(1, 1, 0).normalize();
 const WHITE = new THREE.Color(1, 1, 1);
 const _flashC = new THREE.Color();
+const SQUASH = new THREE.Vector3(1, 0.1, 1);
 
 class Bots {
   constructor(pal, max, kind) {
     this.max = max; this.n = 0; this.kind = kind; this.parts = [];
     const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+    const TS = (x, y, z, sx, sy, sz) => T(x, y, z).scale(new THREE.Vector3(sx, sy, sz));
     const add = (geo, color, locals, o = {}) => {
       const mat = o.basic ? new THREE.MeshBasicMaterial({ color: o.tint ? 0xffffff : color }) : std(o.tint ? 0xffffff : color, o.glow ? { emissive: color, emissiveIntensity: o.glow } : {});
       const mesh = new THREE.InstancedMesh(geo, mat, max * locals.length);
@@ -316,54 +325,74 @@ class Bots {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (o.tint) { mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * locals.length * 3), 3); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage); }
       scene.add(mesh);
-      this.parts.push({ mesh, locals, swing: o.swing || 0, base: new THREE.Color(color), tint: !!o.tint });
+      this.parts.push({ mesh, locals, swing: o.swing || 0, eye: !!o.eye, head: !!o.head, base: new THREE.Color(color), tint: !!o.tint });
     };
-    // legs: locals are the side (-1 / 1) and get a swing rotation each frame
-    add(G.leg, pal.leg, [-1, 1], { swing: 1, shadow: true });
-    add(G.body, pal.body, [T(0, 0.66, 0)], { tint: true, shadow: true });
-    add(G.head, pal.head, [T(0, 1.22, 0)], { tint: true, shadow: true });
-    add(G.visor, pal.visor, [T(0, 1.22, 0.34)], { glow: kind === 'steve' ? 0.35 : 0 });
-    add(G.eye, pal.eye, [T(-0.17, 1.24, 0.4), T(0.17, 1.24, 0.4)], { basic: true });
-    add(G.pupil, pal.pupil, [T(-0.17, 1.23, 0.48), T(0.17, 1.23, 0.48)], { basic: true });
-    add(G.stick, 0x444a5a, [T(0, 1.68, 0)]);
-    add(G.ball, pal.ball, [T(0, 1.83, 0)], { basic: kind !== 'steve' });
-    if (kind === 'steve') {
-      add(G.gun, 0x2b2f3d, [T(0.4, 0.74, 0.3)], { shadow: true });
-      add(G.tip, 0x7ffcff, [T(0.4, 0.74, 0.64)], { basic: true });
-      add(G.arm, pal.arm, [T(-0.4, 0.74, 0.16)]);
+    const steve = kind === 'steve';
+    const H = { head: true };
+    add(G.leg, pal.leg, [-1, 1], { swing: 1, shadow: true });                        // legs swing
+    add(G.body, pal.body, [T(0, 0.64, 0)], { tint: true, shadow: true });
+    add(G.sph, pal.belly, [TS(0, 0.6, 0.25, 0.27, 0.25, 0.08)], { basic: steve });
+    add(G.head, pal.head, [T(0, 1.5, 0)], { tint: true, shadow: true, ...H });
+    add(G.sph, pal.ear, [TS(-0.76, 1.46, 0, 0.13, 0.3, 0.26), TS(0.76, 1.46, 0, 0.13, 0.3, 0.26)], H);
+    add(G.visor, pal.visor, [T(0, 1.46, 0.46)], { glow: steve ? 0.35 : 0, ...H });
+    add(G.goggle, pal.ring, [T(0, 1.46, 0.585)], H);
+    const ey = steve ? 0.215 : 0.18, ex = 0.27, ez = 0.635;
+    add(G.sph, pal.eye, [TS(-ex, 1.46, ez, ey, ey, 0.05), TS(ex, 1.46, ez, ey, ey, 0.05)], { basic: true, eye: true, ...H });
+    add(G.sph, pal.pupil, [TS(-ex + 0.02, 1.45, ez + 0.04, ey * 0.62, ey * 0.62, 0.04), TS(ex - 0.02, 1.45, ez + 0.04, ey * 0.62, ey * 0.62, 0.04)], { basic: true, eye: true, ...H });
+    add(G.stick, steve ? 0x4aa8a0 : 0x3a2030, [T(0.42, 2.2, 0).multiply(new THREE.Matrix4().makeRotationZ(-0.35))], H);
+    add(G.sph, pal.ball, [TS(0.5, 2.42, 0, 0.16, 0.16, 0.16)], { basic: !steve, glow: steve ? 0.5 : 0, ...H });
+    if (steve) {
+      // glossy streak on the forehead and an orange plate on the back of the head (what you see while they run)
+      add(G.sph, 0xffffff, [T(-0.44, 1.93, 0.36).multiply(new THREE.Matrix4().makeRotationZ(0.5)).scale(new THREE.Vector3(0.2, 0.05, 0.06))], { basic: true, ...H });
+      add(G.plate, 0xf7963e, [T(0, 1.5, -0.56)], { glow: 0.35, ...H });
+      add(G.arm, pal.body, [-1], { swing: 3 });                                        // free arm swings
+      add(G.arm, pal.body, [T(0.47, 0.84, 0).multiply(new THREE.Matrix4().makeRotationX(-1.25)).multiply(T(0, -0.16, 0))]);
+      add(G.gun, 0xf7963e, [T(0.47, 0.76, 0.5)], { shadow: true });
+      add(G.tip, 0x7ffcff, [T(0.47, 0.76, 0.78)], { basic: true });
+      add(G.pack, 0xf7963e, [T(0, 0.68, -0.36)], { glow: 0.3 });                      // orange backpack
     } else {
-      add(G.arm, pal.arm, [-1, 1], { swing: 2 });
-      const br = s => new THREE.Matrix4().makeTranslation(s * 0.17, 1.42, 0.4).multiply(new THREE.Matrix4().makeRotationZ(s * -0.45));
-      add(G.brow, 0x1a0a14, [br(-1), br(1)]);
+      add(G.arm, pal.body, [-1, 1], { swing: 2 });                                     // grabby arms
+      const br = s => T(s * 0.27, 1.73, 0.66).multiply(new THREE.Matrix4().makeRotationZ(s * -0.5));
+      add(G.brow, 0x12060e, [br(-1), br(1)], H);
       if (kind === 'boss') {
-        const hr = s => new THREE.Matrix4().makeTranslation(s * 0.36, 1.66, 0).multiply(new THREE.Matrix4().makeRotationZ(s * -0.5));
-        add(G.horn, 0xffd84a, [hr(-1), hr(1)]);
+        const hr = s => T(s * 0.55, 2.2, 0).multiply(new THREE.Matrix4().makeRotationZ(s * -0.45));
+        add(G.horn, 0xffd84a, [hr(-1), hr(1)], H);
       }
     }
   }
   begin() { this.n = 0; }
-  push(x, y, z, rotY, s, phase, flash, moving = 1) {
+  // col: optional colour override for body and head; blink: 1 while the eyes are shut
+  // look: how far the head is turned (radians), so a running robot can glance back at you
+  push(x, y, z, rotY, s, phase, flash, moving = 1, col = null, blink = 0, look = 0) {
     if (this.n >= this.max) return;
     const i = this.n++;
-    const bob = Math.abs(Math.sin(phase)) * 0.09 * s * moving;
+    const bob = Math.abs(Math.sin(phase)) * 0.12 * s * moving;
     _q.setFromAxisAngle(UP, rotY);
+    _q.multiply(_q2.setFromAxisAngle(FWD, Math.sin(phase) * 0.11 * moving));           // waddle
     _b.compose(_p.set(x, y + bob, z), _q, _s.set(s, s, s));
-    const sw = Math.sin(phase) * 0.75 * moving;
+    const sw = Math.sin(phase) * 0.8 * moving;
+    _r.makeRotationY(look + Math.sin(phase * 0.5) * 0.12 * moving); _h.multiplyMatrices(_b, _r);
     for (const part of this.parts) {
+      const B = part.head ? _h : _b;
       const nl = part.locals.length;
       for (let k = 0; k < nl; k++) {
         const L = part.locals[k];
-        if (part.swing === 1) { // leg
-          _l.makeTranslation(L * 0.17, 0.44, 0); _r.makeRotationX(sw * L); _l.multiply(_r); _r.makeTranslation(0, -0.22, 0); _l.multiply(_r);
+        if (part.swing === 1) {        // leg
+          _l.makeTranslation(L * 0.2, 0.36, 0); _r.makeRotationX(sw * L); _l.multiply(_r); _r.makeTranslation(0, -0.18, 0); _l.multiply(_r);
           _m.multiplyMatrices(_b, _l);
-        } else if (part.swing === 2) { // zombie arms reaching forward
-          _l.makeTranslation(L * 0.42, 0.78, 0.16); _r.makeRotationX(-0.25 + Math.sin(phase * 1.3 + L) * 0.25 * moving); _l.multiply(_r);
+        } else if (part.swing === 2) { // enemy arms reaching forward
+          _l.makeTranslation(L * 0.47, 0.84, 0); _r.makeRotationX(-1.3 + Math.sin(phase * 1.3 + L) * 0.3 * moving); _l.multiply(_r); _r.makeTranslation(0, -0.16, 0); _l.multiply(_r);
           _m.multiplyMatrices(_b, _l);
+        } else if (part.swing === 3) { // swinging arm
+          _l.makeTranslation(L * 0.47, 0.84, 0); _r.makeRotationX(-sw * 0.9 * L); _l.multiply(_r); _r.makeTranslation(0, -0.16, 0); _l.multiply(_r);
+          _m.multiplyMatrices(_b, _l);
+        } else if (part.eye && blink) {
+          _l.copy(L).scale(SQUASH); _m.multiplyMatrices(B, _l);
         } else {
-          _m.multiplyMatrices(_b, L);
+          _m.multiplyMatrices(B, L);
         }
         part.mesh.setMatrixAt(i * nl + k, _m);
-        if (part.tint) part.mesh.setColorAt(i * nl + k, flash > 0 ? _flashC.copy(part.base).lerp(WHITE, 0.6) : part.base);
+        if (part.tint) part.mesh.setColorAt(i * nl + k, flash > 0 ? _flashC.copy(col || part.base).lerp(WHITE, this.kind === 'boss' ? 0.25 : 0.6) : (col || part.base));
       }
     }
   }
@@ -409,6 +438,49 @@ function ring(x, z, color, size = 6) {
   rings.push({ m, t: 0, size });
 }
 
+// coins, the boss's warning zone, special enemy colours
+const MAX_COIN = 90;
+const coinGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.09, 16); coinGeo.rotateX(Math.PI / 2);
+const coinMesh = new THREE.InstancedMesh(coinGeo, std(0xffd23f, { emissive: 0xb37a00, emissiveIntensity: 0.6, metalness: 0.4, roughness: 0.3 }), MAX_COIN);
+coinMesh.frustumCulled = false; coinMesh.count = 0; coinMesh.castShadow = true; scene.add(coinMesh);
+const warnMesh = new THREE.Mesh(new THREE.PlaneGeometry(HALF, 12), new THREE.MeshBasicMaterial({ color: 0xff1f3d, transparent: true, opacity: 0.4, depthWrite: false }));
+warnMesh.rotation.x = -Math.PI / 2; warnMesh.visible = false; warnMesh.renderOrder = 3; scene.add(warnMesh);
+const COL_BRUTE = new THREE.Color(0x8a1030), COL_BOMB1 = new THREE.Color(0xffb020), COL_BOMB2 = new THREE.Color(0xfff2a0);
+const rageEl = $('rage'), rageFill = $('rageFill');
+
+// every level gets one of four looks
+const THEMES = [
+  { sky: ['#2f7fe0', '#74b9ff', '#d4efff'], fog: 0xcbe9ff, water: 0xffffff, hemi: 1.5, sun: 0xfff4e0, sunI: 2.6 },   // day
+  { sky: ['#ff6a4d', '#ffab66', '#ffe6b8'], fog: 0xffd9b3, water: 0xffc7a6, hemi: 1.35, sun: 0xffb877, sunI: 2.7 },  // sunset
+  { sky: ['#0a0f33', '#27357a', '#6a7fd1'], fog: 0x4a5aa6, water: 0x7f8fe0, hemi: 1.45, sun: 0xe6ecff, sunI: 2.4 },  // night
+  { sky: ['#a55cff', '#ff8fd0', '#ffe3f4'], fog: 0xffd3ee, water: 0xffb5e2, hemi: 1.5, sun: 0xfff0fa, sunI: 2.5 },   // candy
+];
+function skyTex(t, night) {
+  return canvasTex(512, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, t.sky[0]); gr.addColorStop(0.55, t.sky[1]); gr.addColorStop(1, t.sky[2]);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    const r = rng(77);
+    if (night) for (let i = 0; i < 90; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.4 + r() * 0.6) + ')'; g.fillRect(r() * w, r() * h * 0.6, 2, 2); }
+    for (let i = 0; i < 14; i++) {
+      const cx = r() * w, cy = 16 + r() * h * 0.2, s = 22 + r() * 34;
+      g.fillStyle = 'rgba(255,255,255,' + (night ? 0.12 : 0.35 + r() * 0.35) + ')';
+      for (let k = 0; k < 6; k++) { const rad = s * (0.55 + r() * 0.4); g.beginPath(); g.ellipse(cx + (k - 2.5) * s * 0.6, cy + Math.sin(k * 1.7) * s * 0.1, rad, rad * 0.42, 0, 0, TAU); g.fill(); }
+    }
+  });
+}
+let themeNow = -1;
+function applyTheme(i) {
+  i = ((i % THEMES.length) + THEMES.length) % THEMES.length;
+  if (i === themeNow) return;
+  themeNow = i;
+  const t = THEMES[i];
+  if (!t.tex) t.tex = skyTex(t, i === 2);
+  scene.background = t.tex; scene.fog.color.setHex(t.fog);
+  water.mesh.material.color.setHex(t.water);
+  hemi.intensity = t.hemi; sun.color.setHex(t.sun); sun.intensity = t.sunI;
+}
+
 // ------------------------------------------------------------------ labels (canvas textures)
 function labelTex(w, h) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -442,6 +514,9 @@ let state = 'menu', stateT = 0, T = 0;
 let L = null;                 // current level data
 let playerZ = 0, squadX = 0, targetX = 0, count = 1, kills = 0, earned = 0, runCoins = 0;
 let rateMul = 1, powMul = 1, fireAcc = 0, shake = 0, slowmo = 1;
+let cheerT = 0;                           // squad does a happy spin-hop when it grows
+let rage = 0, rageT = 0;                  // rage meter 0..1 and seconds of rage left
+const warn = { t: 0, side: 1 };           // the boss's lightning slam warning
 let resultShown = false;
 const units = [];             // visible squad members: {ox, oz, phase, s, rot}
 const levelGroup = new THREE.Group(); scene.add(levelGroup);
@@ -451,17 +526,18 @@ const dmgUp = () => 1 + save.up.laser * 0.25;
 const coinMul = () => 1 + save.up.coin * 0.2;
 const fmt = n => (n >= 10000 ? (n / 1000).toFixed(0) + 'k' : String(Math.round(n)));
 
-function blobRadius() { const v = Math.min(count, MAX_VIS); return 0.42 * Math.sqrt(v) * 0.85 + 0.35; }
+const FORM = 0.56;              // spacing of the squad
+function blobRadius() { const v = Math.min(count, MAX_VIS); return FORM * Math.sqrt(v) * 0.85 + 0.45; }
 function slot(i) {
   if (i === 0) return [0, 0.2];
-  const a = i * 2.39996, r = 0.42 * Math.sqrt(i + 0.3);
+  const a = i * 2.39996, r = FORM * Math.sqrt(i + 0.9);
   return [Math.cos(a) * r, Math.sin(a) * r * 0.85];
 }
 
 // ---------------- level generation
 function genLevel(n) {
   const R = rng(n * 7919 + 13);
-  const lv = { n, gates: [], enemies: [], barrels: [], cages: [] };
+  const lv = { n, gates: [], enemies: [], barrels: [], cages: [], coins: [], saws: [] };
   let z = 26, est = startCount();
   const segs = 6 + Math.min(8, Math.floor(n * 0.6));
   const ehp = 1 + (n - 1) * 0.15;
@@ -484,10 +560,11 @@ function genLevel(n) {
 
     // the thing after the gate
     const what = n === 1 && s === 0 ? 'horde' : cycle[(s + n) % cycle.length];
-    const tz = z + 12;
+    const tz = z + 11;
     if (what === 'horde') {
-      const size = Math.round(clamp(est * 0.6 + 3 + n * 0.8, 4, 130));
-      const hp = ehp * Math.max(1, est / 16);
+      const size = Math.round(clamp(est * 0.6 + 3 + n * 0.8 * Math.min(1, (s + 1) / 3), 4, 48));
+      // the whole horde takes a bit over a second of the expected army's fire
+      const hp = Math.max(ehp, (5 + est) * (1.1 + Math.min(0.6, n * 0.03)) / size);
       const hx = (R() - 0.5) * (ROAD_W - 3);
       const cols = Math.ceil(Math.sqrt(size * 1.6));
       for (let i = 0; i < size; i++) {
@@ -495,6 +572,10 @@ function genLevel(n) {
         lv.enemies.push({ x: clamp(hx + (col - (cols - 1) / 2) * 0.85 + (R() - 0.5) * 0.3, -HALF + 0.5, HALF - 0.5),
           z: tz + row * 0.95 + R() * 0.4, hp, max: hp, est, phase: R() * TAU, active: false, alive: true, flash: 0 });
       }
+      // one bot in a big horde is a bomb (shoot it and it takes its friends with it); later hordes bring a brute
+      const rows = Math.ceil(size / cols);
+      if (size >= 8 && s >= 1 && (n >= 2 || s >= 2)) lv.enemies[lv.enemies.length - 1 - Math.floor(size / 2)].type = 'x';
+      if ((n >= 2 && s >= 2) || s >= 4) lv.enemies.push({ type: 'B', x: clamp(hx, -HALF + 1.2, HALF - 1.2), z: tz + rows * 0.95 + 1.6, hp: Math.max(hp * 10, (5 + est) * 0.6), max: Math.max(hp * 10, (5 + est) * 0.6), est, phase: R() * TAU, active: false, alive: true, flash: 0 });
       est = Math.max(1, est - size * 0.35);
     } else if (what === 'barrel') {
       const two = n >= 2 && R() < 0.6;
@@ -513,7 +594,11 @@ function genLevel(n) {
       lv.cages.push({ x: (R() < 0.5 ? -1 : 1) * (1.2 + R() * 1.6), z: tz, hp, max: hp, gain, alive: true, flash: 0 });
       est += gain * 0.6;
     }
-    z += 26;
+    // on the way to the next gate: a row of coins, sometimes guarded by a rolling saw
+    const lane = (Math.floor(R() * 5) - 2) * 1.6, slant = (R() - 0.5) * 1.2;
+    for (let i = 0; i < 5; i++) lv.coins.push({ x: clamp(lane + slant * (i - 2), -HALF + 0.7, HALF - 0.7), z: z + 15.2 + i * 1.1, alive: true });
+    if ((n >= 2 && s >= 1 && R() < 0.55) || (n === 1 && s === 3)) lv.saws.push({ z: z + 17.6, amp: HALF - 1.3, sp: 1.3 + R() * 0.8 + n * 0.03, ph: R() * TAU, x: 0, hitT: 0, said: false });
+    z += 23;
   }
   lv.endZ = z + 4;
   lv.est = est;
@@ -551,6 +636,18 @@ function buildLevel() {
       levelGroup.add(grp);
       refreshGate(g, true);
     }
+  }
+  for (const sw of L.saws) {
+    const grp = new THREE.Group(); grp.position.set(0, 1.15, sw.z);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.14, 20).rotateX(Math.PI / 2), std(0xd7dde8, { metalness: 0.7, roughness: 0.25 }));
+    disc.castShadow = true; grp.add(disc);
+    const toothG = new THREE.ConeGeometry(0.2, 0.36, 4), toothM = std(0xeef2f8, { metalness: 0.7, roughness: 0.25 });
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * TAU, t = new THREE.Mesh(toothG, toothM);
+      t.position.set(Math.cos(a) * 1.08, Math.sin(a) * 1.08, 0); t.rotation.z = a - Math.PI / 2; grp.add(t);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.2, 16).rotateX(Math.PI / 2), std(0xff3b4e)); grp.add(hub);
+    sw.mesh = grp; levelGroup.add(grp);
   }
   const barrelGeo = new THREE.CylinderGeometry(0.85, 0.85, 1.9, 18);
   const bandGeo = new THREE.CylinderGeometry(0.88, 0.88, 0.22, 18);
@@ -616,14 +713,15 @@ function newLevel() {
   L = genLevel(save.level);
   buildLevel();
   playerZ = 0; squadX = 0; targetX = 0; kills = 0; earned = 0; runCoins = 0;
-  rateMul = 1; powMul = 1; fireAcc = 0; shake = 0; slowmo = 1;
+  rateMul = 1; powMul = 1; fireAcc = 0; shake = 0; slowmo = 1; rage = 0; rageT = 0; warn.t = 0;
+  applyTheme(save.level - 1);
   bullets.length = 0; parts.length = 0;
   for (const r of rings) { scene.remove(r.m); r.m.material.dispose(); }
   rings.length = 0;
   count = startCount();
   units.length = 0;
   for (let i = 0; i < Math.min(count, MAX_VIS); i++) units.push(newUnit(i, null));
-  Object.assign(boss, { x: 0, z: L.endZ + 22, hp: L.bossHp, max: L.bossHp, alive: true, flash: 0, stompT: 0, minionT: 2, fall: 0, jump: 0, phase: 0 });
+  Object.assign(boss, { x: 0, z: L.endZ + 22, hp: L.bossHp, max: L.bossHp, alive: true, flash: 0, stompT: 0, minionT: 2, slamT: 1.5, hits: 0, fall: 0, jump: 0, phase: 0 });
   clearFx();
   $('buffs').innerHTML = '';
   $('bossbar').classList.add('hidden');
@@ -631,8 +729,8 @@ function newLevel() {
 }
 function newUnit(i, from) {
   const [tx, tz] = slot(i);
-  const u = { ox: tx, oz: tz, phase: R0() * TAU, s: i === 0 ? 1.0 : 0.78, rot: 0 };
-  if (from) { u.ox = from[0] - squadX; u.oz = from[1] - playerZ; }
+  const u = { ox: tx, oz: tz, phase: R0() * TAU, s: i === 0 ? 1.0 : 0.68, rot: 0, look: 0, lookT: 0, lookAt: T + 1 + R0() * 6, side: R0() < 0.5 ? -1 : 1 };
+  if (from) { u.ox = from[0] - squadX; u.oz = from[1] - playerZ; u.rot = Math.PI; }   // new robots arrive facing you, then turn round
   return u;
 }
 function setCount(c, from) {
@@ -645,6 +743,7 @@ function setCount(c, from) {
     burst(squadX + u.ox, 0.7, playerZ + u.oz, 0x70dbcd, 6, 5);
   }
   if (count !== before) bumpBubble();
+  if (count > before && before > 0 && (state === 'run' || state === 'boss')) cheerT = 0.6;
   if (count <= 0 && (state === 'run' || state === 'boss' || state === 'intro')) lose();
 }
 
@@ -671,7 +770,32 @@ function toScreen(x, y, z) {
   _v.set(x, y, z).project(camera);
   return [(_v.x * 0.5 + 0.5) * VW, (-_v.y * 0.5 + 0.5) * VH, _v.z < 1];
 }
+// Steve's face in the corner: he reacts to what happens and says a few words
+const palEl = $('pal'), palSay = $('palSay'), palPup = $('palPup');
+const SAY = {
+  happy: ['Yay!', 'More me!', 'Woohoo!', 'Nice!', 'Hi, new me!'],
+  ouch: ['Ouch!', 'Hey!', 'Yikes!', 'Not nice!', 'Ow ow ow!'],
+  gold: ['Shiny!', 'Power up!', 'Ooh!'],
+  mad: ['ROBO RAGE!'],
+};
+let palMood = '', palT = 0, sayT = 0, palQuiet = 0;
+function pal(mood, text, time = 1.1) {
+  palEl.classList.remove('happy', 'ouch', 'mad', 'sad');
+  if (mood) palEl.classList.add(mood);
+  palMood = mood; palT = time;
+  if (text === undefined && SAY[mood] && palQuiet <= 0) text = SAY[mood][Math.floor(R0() * SAY[mood].length)];
+  if (text) { palSay.textContent = text; palSay.classList.add('show'); sayT = Math.max(time, 1.1); palQuiet = 2.2; }
+}
+function updatePal(dt) {
+  palQuiet -= dt;
+  if (palT > 0) { palT -= dt; if (palT <= 0) { if (rageT > 0) pal('mad', '', rageT); else if (palMood !== 'sad') { palEl.classList.remove('happy', 'ouch', 'mad'); palMood = ''; } } }
+  if (sayT > 0) { sayT -= dt; if (sayT <= 0) palSay.classList.remove('show'); }
+  palEl.classList.toggle('blink', !palMood && (T % 2.9) < 0.12);
+  const dx = clamp((targetX - squadX) * 3 + squadX * 0.5, -3.2, 3.2);
+  palPup.setAttribute('transform', 'translate(' + dx.toFixed(1) + ',' + (state === 'boss' ? -2.5 : 0) + ')');
+}
 function popup(text, cls, x, y, z, life = 0.9) {
+  if (cls && cls.includes('big')) { if (cls.includes('bad')) pal('ouch'); else if (cls.includes('good')) pal('happy'); else if (cls.includes('gold') && palQuiet <= 0) pal('happy', SAY.gold[Math.floor(R0() * 3)]); }
   if (pops.length > 26) { const old = pops.shift(); old.el.remove(); }
   const el = document.createElement('div'); el.className = 'pop ' + (cls || ''); el.textContent = text;
   fxEl.appendChild(el);
@@ -701,8 +825,8 @@ let hintT = 0;
 function hint(text, time = 4) { hintEl.textContent = text; hintEl.classList.remove('hidden'); hintT = time; }
 
 // ------------------------------------------------------------------ update
-function fireRate() { return Math.min(40, 5 + count * 0.9) * rateMul; }
-function dps() { return (5 + count) * dmgUp() * powMul; }
+function fireRate() { return Math.min(40, 5 + count * 0.9) * rateMul * (rageT > 0 ? 1.8 : 1); }
+function dps() { return (5 + count) * dmgUp() * powMul * (rageT > 0 ? 2 : 1); }
 
 function update(dt) {
   T += dt; stateT += dt;
@@ -730,6 +854,9 @@ function update(dt) {
   updateBullets(dt);
   updateEnemies(dt);
   if (state === 'run') { updateGates(); updateObstacles(); }
+  updateCoinsAndSaws(dt);
+  if (rageT > 0) { rageT -= dt; rage = Math.max(0, rageT / RAGE_TIME); }
+  if (cheerT > 0) cheerT -= dt;
   updateProps(dt);
   updateBoss(dt);
   updateParticles(dt);
@@ -749,7 +876,13 @@ function updateUnits(dt) {
     const [tx, tz] = slot(i);
     u.ox = damp(u.ox, tx, 6, dt); u.oz = damp(u.oz, tz, 6, dt);
     u.phase += dt * (moving ? 13 : 3);
-    u.rot = damp(u.rot, facing, 6, dt);
+    u.rot = damp(u.rot, facing, 5, dt);
+    // every few seconds a robot glances back over its shoulder at you
+    if (state === 'run' || state === 'intro') {
+      if (u.lookT > 0) u.lookT -= dt;
+      else if (T > u.lookAt) { u.lookT = 0.9 + R0() * 0.5; u.lookAt = T + 2.5 + R0() * 6; u.side = R0() < 0.5 ? -1 : 1; }
+    } else u.lookT = 0;
+    u.look = damp(u.look, u.lookT > 0 ? u.side * 2.75 : 0, 10, dt);
   }
 }
 
@@ -765,7 +898,7 @@ function fire(dt) {
     const i = units.length < 4 ? Math.floor(R0() * units.length) : Math.floor(Math.pow(R0(), 1.4) * units.length);
     const u = units[i];
     if (bullets.length >= MAX_BUL) break;
-    const x = squadX + u.ox + 0.4 * u.s, z = playerZ + u.oz + 0.7 * u.s, y = 0.74 * u.s;
+    const x = squadX + u.ox + 0.47 * u.s, z = playerZ + u.oz + 0.8 * u.s, y = 0.76 * u.s;
     bullets.push({ x: x + (R0() - 0.5) * 0.06, y, z, z0: z, dmg });
     shots++;
   }
@@ -787,7 +920,7 @@ function hitTest(b, pz) {
   let bestZ = Infinity, hit = null, type = '';
   for (const e of L.enemies) {
     if (!e.alive || e.z < z0 - 0.5 || e.z > z1 + 0.5) continue;
-    if (Math.abs(e.x - b.x) < 0.5 && e.z < bestZ) { bestZ = e.z; hit = e; type = 'e'; }
+    if (Math.abs(e.x - b.x) < (e.type === 'B' ? 1.05 : 0.5) && e.z < bestZ) { bestZ = e.z; hit = e; type = 'e'; }
   }
   for (const c of L.barrels) {
     if (!c.alive || c.z < z0 - 0.9 || c.z > z1 + 0.9) continue;
@@ -834,13 +967,36 @@ function hitTest(b, pz) {
 }
 
 function killEnemy(e, shot) {
+  if (!e.alive) return;
   e.alive = false; kills++;
-  burst(e.x, 0.8, e.z, 0xff4d61, 12, 6);
+  const big = e.type === 'B';
+  burst(e.x, 0.8, e.z, big ? 0x8a1030 : 0xff4d61, big ? 40 : 12, big ? 9 : 6, big ? 1.5 : 1);
   burst(e.x, 1.2, e.z, 0xffe14d, 3, 4, 0.7);
+  if (e.type === 'x') explode(e.x, e.z);
+  if (big) {
+    ring(e.x, e.z, 0xff4d61, 6); Snd.boom(); shake = Math.max(shake, 0.4);
+    if (shot) { runCoins += 3; popup('+3', 'gold', e.x, 2.6, e.z, 0.8); }
+  }
   if (shot) {
     Snd.pop();
-    if (kills % 4 === 0) { runCoins++; popup('+1', 'gold small', e.x, 2, e.z, 0.6); }
+    if (kills % 6 === 0) { runCoins++; popup('+1', 'gold small', e.x, 2, e.z, 0.6); }
+    addRage(big ? 4 : 1);
   }
+}
+// a bomb bot goes off: everything near it goes too (other bombs chain)
+function explode(x, z) {
+  burst(x, 1, z, 0xff9a3d, 36, 10, 1.3); burst(x, 1, z, 0xffe14d, 16, 7);
+  ring(x, z, 0xffb347, 7); Snd.boom(); shake = Math.max(shake, 0.45);
+  for (const o of L.enemies) {
+    if (!o.alive || Math.hypot(o.x - x, o.z - z) > 2.8) continue;
+    if (o.type === 'B') { o.hp -= o.max * 0.5; o.flash = 0.1; if (o.hp <= 0) killEnemy(o, true); } else killEnemy(o, true);
+  }
+}
+// kills fill the rage meter; a full meter doubles the squad's fire for a few seconds
+function addRage(k) {
+  if (rageT > 0 || !(state === 'run' || state === 'boss')) return;
+  rage += k / (14 + L.n * 2);
+  if (rage >= 1) { rage = 1; rageT = RAGE_TIME; banner('ROBO RAGE!', false, 1.1); Snd.rage(); shake = Math.max(shake, 0.3); palQuiet = 0; pal('mad', 'ROBO RAGE!', RAGE_TIME); }
 }
 
 function updateEnemies(dt) {
@@ -850,21 +1006,24 @@ function updateEnemies(dt) {
   for (const e of L.enemies) {
     if (!e.alive) continue;
     e.flash -= dt;
-    if (!e.active && live && e.z - playerZ < 34) {
+    if (!e.active && live && e.z - playerZ < 24) {
       e.active = true;
       // a much bigger army than expected meets tougher bots
       if (e.est) { e.hp *= clamp(count / e.est, 1, 2.5); e.max = e.hp; }
     }
     if (!e.active || !live) { e.phase += dt * 2; continue; }
     e.phase += dt * 12;
-    e.z -= ENEMY_SPEED * dt * (state === 'boss' ? 1.2 : 1);
+    e.z -= ENEMY_SPEED * dt * (state === 'boss' ? 1.2 : 1) * (e.type === 'B' ? 0.7 : 1);
     const dx = squadX - e.x;
     e.x += clamp(dx, -1, 1) * 1.7 * dt;
     // contact with the squad: one robot each
     if (e.z - playerZ < r * 0.85 + 0.4 && e.z - playerZ > -r - 1 && Math.abs(dx) < r + 0.45) {
+      const big = Math.ceil(count * 0.008);   // big armies lose more per hit
+      const lost = e.type === 'B' ? (5 + L.n) * big : e.type === 'x' ? (3 + Math.floor(L.n / 2)) * big : big;
       killEnemy(e, false);
-      Snd.ouch(); shake = Math.max(shake, 0.18);
-      setCount(count - 1);
+      if (lost > 1) popup('−' + Math.min(lost, count), 'bad big', squadX, 3, playerZ + 1);
+      Snd.ouch(); shake = Math.max(shake, lost > 1 ? 0.5 : 0.18);
+      setCount(count - lost);
       if (state === 'lose') return;
       continue;
     }
@@ -906,6 +1065,32 @@ function updateObstacles() {
   for (const c of L.cages) if (c.alive && playerZ > c.z + 3) { c.alive = false; c.grp.visible = false; }
 }
 
+function updateCoinsAndSaws(dt) {
+  if (!L) return;
+  const r = blobRadius();
+  for (const s of L.saws) s.x = Math.sin(T * s.sp + s.ph) * s.amp;
+  if (state !== 'run') return;
+  for (const c of L.coins) {
+    if (!c.alive) continue;
+    const dz = c.z - playerZ;
+    if (dz < -3) { c.alive = false; continue; }
+    if (dz < r * 0.9 + 0.3 && Math.abs(c.x - squadX) < r * 0.9 + 0.5) {
+      c.alive = false; runCoins++; Snd.ctick(); burst(c.x, 1, c.z, 0xffd84a, 5, 4, 0.6);
+    }
+  }
+  for (const s of L.saws) {
+    if (Math.abs(s.z - playerZ) > r * 0.8 + 0.4 || Math.abs(s.x - squadX) > r * 0.75 + 1.0) continue;
+    s.hitT -= dt;
+    if (s.hitT > 0) continue;
+    s.hitT = 0.1;
+    if (!s.said) { s.said = true; popup('SAW!', 'bad big', squadX, 3, playerZ + 1); }
+    Snd.saw(); shake = Math.max(shake, 0.3);
+    burst(s.x, 0.8, s.z, 0x70dbcd, 8, 6);
+    setCount(count - Math.max(1, Math.ceil(count * 0.05)));
+    if (state !== 'run') return;
+  }
+}
+
 function breakBarrel(b) {
   b.alive = false; b.grp.visible = false;
   const col = b.kind === 'bots' ? 0x2fd3c0 : b.kind === 'rate' ? 0xffc43d : 0xff5fd8;
@@ -945,9 +1130,9 @@ function updateProps(dt) {
 function startBoss() {
   state = 'boss'; stateT = 0;
   // a big army still gets a proper fight (at least ~4 seconds of full fire)
-  const minHp = Math.round(dps() * 6.5);
+  const minHp = Math.round(dps() / (rageT > 0 ? 2 : 1) * 7.5);
   if (boss.max < minHp) { boss.max = boss.hp = minHp; }
-  banner('BOSS FIGHT!', true, 1.6);
+  banner('BOSS FIGHT!', true, 1.6); palQuiet = 0; pal('ouch', 'He is HUGE!', 1.4);
   $('bossbar').classList.remove('hidden');
   boss.x = squadX * 0.5;
   Snd.stomp(); shake = 0.4;
@@ -982,6 +1167,14 @@ function updateBoss(dt) {
       if (state !== 'boss') return;
     }
   }
+  // lightning slam: a red warning covers the half of the road you are standing on; get out before it lands
+  if (warn.t > 0) {
+    warn.t -= dt;
+    if (warn.t <= 0) { slamLand(); if (state !== 'boss') return; }
+  } else {
+    boss.slamT -= dt;
+    if (boss.slamT <= 0) { boss.slamT = Math.max(1.6, 2.6 - L.n * 0.06); warn.side = squadX >= 0 ? 1 : -1; warn.t = 1.0; Snd.bad(); }
+  }
   // the boss throws minions at you from level 3
   if (L.minions) {
     boss.minionT -= dt;
@@ -993,8 +1186,18 @@ function updateBoss(dt) {
   }
   $('bossHp').style.width = (100 * Math.max(0, boss.hp) / boss.max).toFixed(1) + '%';
 }
+function slamLand() {
+  const x = warn.side * HALF / 2;
+  for (let i = 0; i < 5; i++) burst(x + (R0() - 0.5) * 3, 0.5, playerZ - 3 + i * 2, 0xff2d55, 14, 9, 1.2);
+  ring(x, playerZ, 0xff2d55, 8); Snd.zap(); shake = Math.max(shake, 0.7);
+  if (squadX * warn.side > -0.25) {
+    const lost = Math.max(3, Math.ceil(count * 0.15));
+    popup('ZAPPED −' + Math.min(lost, count), 'bad big', squadX, 3, playerZ + 1);
+    setCount(count - lost);
+  } else { palQuiet = 0; popup('DODGED!', 'good big', squadX, 3, playerZ + 1); pal('happy', 'Missed me!'); addRage(3); }
+}
 function killBoss() {
-  boss.alive = false; boss.fall = 0.01;
+  boss.alive = false; boss.fall = 0.01; warn.t = 0;
   for (const e of L.enemies) if (e.alive) killEnemy(e, false);
   burst(boss.x, 3, boss.z, 0x9b4dff, 80, 12, 1.6);
   burst(boss.x, 3, boss.z, 0xffe14d, 50, 10, 1.2);
@@ -1041,9 +1244,15 @@ function autopilot(dt) {
     if (en > 3) tx = ex / en;
     if (state === 'boss') tx = boss.x;
   }
+  // roll past saws on the side they are not on, and step out of the boss's slam
+  for (const sw of L.saws) {
+    const dz = sw.z - playerZ;
+    if (dz > -1 && dz < 11) tx = Math.sin((T + Math.max(0, dz) / SPEED) * sw.sp + sw.ph) * sw.amp > 0 ? -HALF : HALF;
+  }
+  if (state === 'boss' && warn.t > 0) tx = -warn.side * 2.4;
   // dodge a full barrel that is about to hit
   for (const b of L.barrels) if (b.alive && b.z - playerZ < 4 && b.z > playerZ && Math.abs(b.x - targetX) < 2.2) tx = b.x > 0 ? -HALF : HALF;
-  if (tx !== null) targetX = damp(targetX, tx, 5, dt);
+  if (tx !== null) targetX = damp(targetX, tx, 7, dt);
 }
 
 // ------------------------------------------------------------------ win / lose
@@ -1053,14 +1262,14 @@ function win() {
   earned = Math.round((base + runCoins) * coinMul());
   save.coins += earned; save.level += 1; persist();
   Snd.musicOff(); setTimeout(() => Snd.win(), 350);
-  banner('VICTORY!', false, 2.2);
+  banner('VICTORY!', false, 2.2); palQuiet = 0; pal('happy', 'We did it!', 3);
 }
 function lose() {
-  state = 'lose'; stateT = 0; resultShown = false;
+  state = 'lose'; stateT = 0; resultShown = false; warn.t = 0; rageT = 0; rage = 0;
   earned = Math.round(runCoins * coinMul());
   save.coins += earned; persist();
   Snd.musicOff(); Snd.lose();
-  banner('GLITCHED!', true, 1.6);
+  banner('GLITCHED!', true, 1.6); palQuiet = 0; pal('sad', 'Noooo...', 3);
   $('bossbar').classList.add('hidden');
 }
 
@@ -1076,15 +1285,15 @@ function updateCamera(rdt) {
     _cl.set(squadX, 0.3, playerZ);
   } else if (state === 'menu') {
     const a = Math.sin(T * 0.35) * 0.45;
-    const d = (ASPECT < 1 ? 9 : 8) + Math.min(4, blobRadius() * 1.1);
-    _cp.set(squadX + Math.sin(a) * d, 2.2 + d * 0.3, playerZ + Math.cos(a) * d);
-    _cl.set(squadX, ASPECT < 1 ? -2.6 : -2.5, playerZ);
+    const d = (ASPECT < 1 ? 6.2 : 5.4) + Math.min(4, blobRadius() * 1.2);
+    _cp.set(squadX + Math.sin(a) * d, 1.6 + d * 0.22, playerZ + Math.cos(a) * d);
+    _cl.set(squadX, ASPECT < 1 ? -1.9 - d * 0.08 : -1.2 - d * 0.1, playerZ);
   } else if (state === 'boss' || state === 'lose') {
-    _cp.set(squadX * 0.35, 13 * k, playerZ - 11.5 * k);
-    _cl.set(squadX * 0.2, 0.8, playerZ + 11);
+    _cp.set(squadX * 0.35, 10.5 * k, playerZ - 10.5 * k);
+    _cl.set(squadX * 0.2, ASPECT < 1 ? 1.2 : 2.8, playerZ + (ASPECT < 1 ? 12 : 11));
   } else {
-    _cp.set(squadX * 0.45, 10.5 * k, playerZ - 10 * k);
-    _cl.set(squadX * 0.3, 0, playerZ + 9);
+    _cp.set(squadX * 0.5, 8.2 * k, playerZ - 9 * k);
+    _cl.set(squadX * 0.35, 0.6, playerZ + (ASPECT < 1 ? 13 : 10));
   }
   const spd = state === 'intro' ? 3.2 : state === 'menu' ? 2 : 4;
   camPos.x = damp(camPos.x, _cp.x, spd, rdt); camPos.y = damp(camPos.y, _cp.y, spd, rdt); camPos.z = damp(camPos.z, _cp.z, spd * 1.5, rdt);
@@ -1105,15 +1314,21 @@ function render(dt) {
     const u = units[i];
     let y = 0;
     if (state === 'win') y = Math.max(0, Math.sin(T * 9 + i * 0.7)) * 0.7;
-    if (state === 'menu') y = Math.max(0, Math.sin(T * 4 + i * 0.9)) * 0.12;
-    steveBots.push(squadX + u.ox, y, playerZ + u.oz, u.rot, u.s, u.phase, 0, mov);
+    if (state === 'menu') y = Math.max(0, Math.sin(T * 4 + i * 0.9)) * 0.16;
+    let rot = u.rot, look = u.look;
+    if (cheerT > 0) {                      // staggered spin-hop
+      const c = clamp((0.6 - cheerT) / 0.45 - (i % 7) * 0.035, 0, 1);
+      if (c > 0 && c < 1) { rot += c * TAU; y += Math.sin(c * Math.PI) * 0.75 * u.s; }
+    }
+    if (state === 'menu') look = Math.sin(T * 1.3 + i * 1.7) * 0.35;
+    steveBots.push(squadX + u.ox, y, playerZ + u.oz, rot, u.s, u.phase, 0, mov, null, ((T + i * 0.37) % 3.1) < 0.13 ? 1 : 0, look);
   }
   if (L) {
     for (const c of L.cages) {
       if (!c.alive || c.z - playerZ > 90) continue;
       for (const a of c.allies) {
         const hop = Math.max(0, Math.sin(a.ph)) * 0.25;
-        steveBots.push(c.x + a.ox, 0.3 + hop, c.z + a.oz, Math.PI + Math.sin(a.ph * 0.5) * 0.4, 0.72, a.ph, 0, 0.6);
+        steveBots.push(c.x + a.ox, 0.3 + hop, c.z + a.oz, Math.PI + Math.sin(a.ph * 0.5) * 0.4, 0.5, a.ph, 0, 0.6, null, ((T + a.ph) % 2.7) < 0.13 ? 1 : 0);
       }
     }
   }
@@ -1122,17 +1337,42 @@ function render(dt) {
   badBots.begin();
   if (L) for (const e of L.enemies) {
     if (!e.alive || e.z - playerZ > 95) continue;
-    badBots.push(e.x, 0, e.z, Math.PI, 0.82, e.phase, e.flash, e.active ? 1 : 0.2);
+    const big = e.type === 'B';
+    badBots.push(e.x, 0, e.z, Math.PI, big ? 1.35 : 0.6, e.phase, e.flash, e.active ? 1 : 0.2,
+      big ? COL_BRUTE : e.type === 'x' ? (Math.sin(T * 14 + e.phase) > 0 ? COL_BOMB1 : COL_BOMB2) : null);
   }
   badBots.end();
 
   bossBots.begin();
   if (L && (boss.alive || boss.fall < 1) && boss.z - playerZ < 120) {
-    const s = 5.6 + Math.min(1.6, L.n * 0.12);
+    const s = 4.5 + Math.min(1.3, L.n * 0.1);
     const sink = boss.fall > 0 ? boss.fall * boss.fall * 9 : 0;
-    bossBots.push(boss.x, boss.jump - sink, boss.z, Math.PI, s * (1 - boss.fall * 0.3), boss.phase, boss.flash, state === 'boss' ? 1 : 0.3);
+    bossBots.push(boss.x, boss.jump - sink, boss.z, Math.PI, s * (1 - boss.fall) + 0.001, boss.phase, boss.flash, state === 'boss' ? 1 : 0.3);
   }
   bossBots.end();
+
+  // coins, saws, slam warning
+  let cn = 0;
+  if (L) {
+    for (const c of L.coins) {
+      if (!c.alive || c.z - playerZ > 90 || cn >= MAX_COIN) continue;
+      _q.setFromAxisAngle(UP, T * 4 + c.z);
+      _m.compose(_p.set(c.x, 0.75 + Math.sin(T * 5 + c.z) * 0.1, c.z), _q, _s.set(1, 1, 1));
+      coinMesh.setMatrixAt(cn++, _m);
+    }
+    for (const sw of L.saws) if (sw.mesh) { sw.mesh.position.x = sw.x; sw.mesh.rotation.z = -T * 9; }
+  }
+  coinMesh.count = cn; coinMesh.instanceMatrix.needsUpdate = true;
+  warnMesh.visible = warn.t > 0;
+  if (warn.t > 0) {
+    warnMesh.position.set(warn.side * HALF / 2, 0.07, playerZ + 1.5);
+    warnMesh.material.opacity = 0.3 + 0.3 * Math.abs(Math.sin(T * (warn.t < 0.4 ? 30 : 14)));
+  }
+  const hot = rageT > 0;
+  bulletCore.material.color.setHex(hot ? 0xfff0b0 : 0xbffcff);
+  bulletGlow.material.color.setHex(hot ? 0xff7a1a : 0x00c8ff);
+  rageEl.classList.toggle('on', hot);
+  rageFill.style.height = (rage * 100).toFixed(0) + '%';
 
   // bullets
   let n = 0;
@@ -1158,10 +1398,10 @@ function render(dt) {
   water.tex.offset.x = Math.sin(T * 0.3) * 0.05;
   water.tex.offset.y = T * 0.02;
 
-  renderer.render(scene, camera);
+  if (!window.__norender) renderer.render(scene, camera);
 
   // DOM overlays
-  updatePops(dt);
+  updatePops(dt); updatePal(dt);
   const showBubble = units.length > 0 && state !== 'menu' && state !== 'lose';
   bubbleEl.classList.toggle('hidden', !showBubble);
   if (showBubble) {
@@ -1204,7 +1444,7 @@ function refreshMenu() {
 function showMenu() {
   state = 'menu'; stateT = 0;
   $('result').classList.add('hidden');
-  $('hud').classList.add('hidden');
+  $('hud').classList.add('hidden'); palEl.classList.add('hidden');
   $('menu').classList.remove('hidden');
   newLevel();
   refreshMenu();
@@ -1214,11 +1454,11 @@ function startGame() {
   $('menu').classList.add('hidden');
   $('result').classList.add('hidden');
   newLevel();
-  $('hud').classList.remove('hidden');
+  $('hud').classList.remove('hidden'); palEl.classList.remove('hidden'); palQuiet = 0; pal('happy', "Let's go!", 1.2);
   $('hLevel').textContent = 'LEVEL ' + save.level;
   state = 'intro'; stateT = 0; resultShown = false;
   banner('LEVEL ' + save.level, false, 1.1);
-  if (save.level <= 2) hint('Your robots shoot by themselves. Steer to aim! Shoot red gates to turn them blue.', 5);
+  if (save.level <= 2) hint('Steer to aim. Grab coins, dodge saws, shoot red gates until they turn blue!', 5);
   Snd.musicOn();
 }
 function showResult(won) {
@@ -1227,7 +1467,7 @@ function showResult(won) {
   $('rSub').textContent = won ? 'Your army smashed the Glitch Boss with ' + fmt(count) + ' robots left.' : 'Shoot the red gates to flip them, break cages for more robots, and buy upgrades.';
   $('rCoins').textContent = earned;
   $('rNext').textContent = won ? 'NEXT LEVEL' : 'TRY AGAIN';
-  $('hud').classList.add('hidden');
+  $('hud').classList.add('hidden'); palEl.classList.add('hidden');
   $('result').classList.remove('hidden');
   if (earned > 0) Snd.coin();
   if (AUTO) setTimeout(startGame, 1500);
@@ -1258,5 +1498,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 window.__game = {
   get state() { return state; }, get count() { return count; }, get level() { return save.level; }, get z() { return playerZ; },
-  get endZ() { return L && L.endZ; }, get kills() { return kills; }, get bossHp() { return boss.hp; }, get fps() { return Math.round(fps); },
+  get endZ() { return L && L.endZ; }, get kills() { return kills; }, get bossHp() { return boss.hp; }, get fps() { return Math.round(fps); }, get rage() { return rage; }, get coins() { return runCoins; },
 };
