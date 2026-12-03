@@ -303,6 +303,7 @@ const _m = new THREE.Matrix4(), _b = new THREE.Matrix4(), _l = new THREE.Matrix4
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0), DIAG = new THREE.Vector3(1, 1, 0).normalize();
 const WHITE = new THREE.Color(1, 1, 1);
+const _flashC = new THREE.Color();
 
 class Bots {
   constructor(pal, max, kind) {
@@ -362,7 +363,7 @@ class Bots {
           _m.multiplyMatrices(_b, L);
         }
         part.mesh.setMatrixAt(i * nl + k, _m);
-        if (part.tint) part.mesh.setColorAt(i * nl + k, flash > 0 ? WHITE : part.base);
+        if (part.tint) part.mesh.setColorAt(i * nl + k, flash > 0 ? _flashC.copy(part.base).lerp(WHITE, 0.6) : part.base);
       }
     }
   }
@@ -823,7 +824,8 @@ function hitTest(b, pz) {
     burst(b.x, 1.1, hz - 0.1, hit.v > 0 ? 0x7fc4ff : 0xff8a95, 1, 3, 0.5);
     Snd.tick();
   } else if (type === 'boss') {
-    boss.hp -= b.dmg; boss.flash = 0.05;
+    boss.hp -= b.dmg; boss.hits = (boss.hits || 0) + 1;
+    if (boss.hits % 4 === 0) boss.flash = 0.05;
     burst(b.x, 1.5 + R0() * 4, boss.z - 1.8, 0xffe0ff, 2, 4, 0.7);
     Snd.hit();
     if (boss.hp <= 0) killBoss();
